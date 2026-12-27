@@ -13,10 +13,13 @@
     var m = window.location.pathname.match(/^\/d\/(\d+)(?:[-/]|$)/);
     return m ? parseInt(m[1], 10) : null;
   }
-  // Active list filter from the URL: ?secondhand=sold|onsale
+  // Active list filter from the URL:
+  // ?secondhand=sell|want|sold|onsale (secondhand board) or
+  // ?secondhand=lost|found|claimed (lost-and-found board)
+  var FILTER_VALUES = ['sell', 'want', 'sold', 'onsale', 'lost', 'found', 'claimed'];
   function activeFilter() {
     var v = new URLSearchParams(window.location.search).get('secondhand');
-    return v === 'sold' || v === 'onsale' ? v : null;
+    return FILTER_VALUES.indexOf(v) !== -1 ? v : null;
   }
 
   var CSS = ''
@@ -24,7 +27,11 @@
     + 'border-radius:8px;padding:10px 14px;margin:0 0 14px;background:var(--body-bg,#fff);color:var(--text-color,#222)}'
     + '.sh-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px}'
     + '.sh-badge{background:#15803d;color:#fff;border-radius:4px;padding:1px 8px;font-size:13px;font-weight:600;white-space:nowrap}'
-    + '.sh-badge-sold{background:#6b7280}'
+    + '.sh-badge-sold,.sh-badge-claimed{background:#6b7280}'
+    + '.sh-badge-want{background:#2563eb}'
+    + '.sh-badge-lost{background:#dc2626}'
+    + '.sh-badge-found{background:#15803d}'
+    + '.sh-badge-series{background:#74568c}'
     + '.sh-note{color:var(--muted-color,#888);font-size:13px}'
     + '.sh-spacer{flex:1}'
     + '.sh-btn{border:1px solid var(--control-bg,#d8dee2);background:transparent;color:var(--text-color,#222);'
@@ -32,7 +39,20 @@
     + '.sh-btn:hover{border-color:#a85a30;color:#a85a30}'
     + '.sh-list-badge{background:#15803d;color:#fff;border-radius:4px;padding:0 6px;font-size:12px;'
     + 'font-weight:600;margin-left:6px;white-space:nowrap;vertical-align:middle}'
-    + '.sh-list-badge-sold{background:#6b7280}'
+    + '.sh-list-badge-sold,.sh-list-badge-claimed{background:#6b7280}'
+    + '.sh-list-badge-want{background:#2563eb}'
+    + '.sh-list-badge-lost{background:#dc2626}'
+    + '.sh-list-badge-found{background:#15803d}'
+    + '.sh-list-badge-series{background:#74568c}'
+    + '.sh-series-list{margin-top:8px;font-size:14px;line-height:1.9}'
+    + '.sh-series-list a{color:var(--text-color,#222);text-decoration:none}'
+    + '.sh-series-list a:hover{color:#74568c}'
+    + '.sh-series-current{font-weight:700}'
+    + '.sh-series-nav{display:flex;gap:16px;margin-top:6px;font-size:14px}'
+    + '.sh-series-nav a{color:#74568c;text-decoration:none;white-space:nowrap}'
+    + '.sh-form-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}'
+    + '.sh-input{border:1px solid var(--control-bg,#d8dee2);border-radius:6px;padding:5px 8px;font-size:14px;'
+    + 'background:var(--body-bg,#fff);color:var(--text-color,#222);max-width:100%}'
     + '.sh-filter-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}'
     + '.sh-filter-bar a{border:1px solid var(--control-bg,#d8dee2);border-radius:999px;padding:3px 14px;'
     + 'font-size:14px;color:var(--text-color,#222);text-decoration:none;white-space:nowrap}'
@@ -74,10 +94,17 @@
       .catch(function () { config = { enabled: false }; })
       .then(function () { configLoading = false; tick(); });
   }
-  function onTagPage() {
-    if (!config || config.enabled === false || !config.tag_slug) return false;
-    return window.location.pathname === '/t/' + config.tag_slug
-      || window.location.pathname.indexOf('/t/' + config.tag_slug + '/') === 0;
+  function onSlugPage(slug) {
+    if (!slug) return false;
+    return window.location.pathname === '/t/' + slug
+      || window.location.pathname.indexOf('/t/' + slug + '/') === 0;
+  }
+  // Which filterable board page we are on: 'secondhand' | 'lost' | null
+  function boardPage() {
+    if (!config || config.enabled === false) return null;
+    if (onSlugPage(config.tag_slug)) return 'secondhand';
+    if (config.lost_enabled && onSlugPage(config.lost_tag_slug)) return 'lost';
+    return null;
   }
 
   // When ?secondhand=sold|onsale is in the URL, add the matching
@@ -122,28 +149,100 @@
     if (el) el.remove();
   }
 
+  function badgeHtml(status, label) {
+    return '<span class="sh-badge sh-badge-' + esc(status) + '">' + esc(label) + '</span>';
+  }
+  function markBtn(kind, label) {
+    return '<button type="button" class="sh-btn sh-mark" data-kind="' + kind + '">' + label + '</button>';
+  }
+
+  function secondhandCardHtml() {
+    var html = '<div class="sh-card"><div class="sh-head">'
+      + badgeHtml(data.status, data.status_label);
+    if (data.sold && data.sold_at) {
+      html += '<span class="sh-note">' + esc(data.sold_at) + ' 标记已售</span>';
+    }
+    html += '<span class="sh-spacer"></span>';
+    if (data.can_mark) {
+      if (!data.sold) {
+        html += data.status === 'want' ? markBtn('sell', '改回出售') : markBtn('want', '标记求购');
+      }
+      html += '<button type="button" class="sh-btn" id="sh-toggle">'
+        + (data.sold ? '改回出售' : '标记已售') + '</button>';
+    }
+    return html + '</div></div>';
+  }
+
+  function lostCardHtml() {
+    if (!data.status && !data.can_mark) return '';
+    var html = '<div class="sh-card"><div class="sh-head">';
+    if (data.status) html += badgeHtml(data.status, data.status_label);
+    else html += '<span class="sh-note">失物招领标记</span>';
+    html += '<span class="sh-spacer"></span>';
+    if (data.can_mark) {
+      if (data.status !== 'lost') html += markBtn('lost', '标记失物');
+      if (data.status !== 'found') html += markBtn('found', '标记招领');
+      if (data.status && data.status !== 'claimed') html += markBtn('claimed', '已认领');
+      if (data.status) html += markBtn('none', '取消标记');
+    }
+    return html + '</div></div>';
+  }
+
+  function seriesCardHtml() {
+    var s = data.series || {};
+    if (!s.name && !data.can_mark) return '';
+    var html = '<div class="sh-card"><div class="sh-head">';
+    if (s.name) {
+      html += badgeHtml('series', '连载')
+        + '<span><b>' + esc(s.name) + '</b> · 第' + esc(s.episode) + '期</span>';
+    } else {
+      html += '<span class="sh-note">装修连载</span>';
+    }
+    html += '</div>';
+    if (s.name && s.siblings && s.siblings.length > 1) {
+      html += '<div class="sh-series-list">' + s.siblings.map(function (it) {
+        var text = '第' + it.episode + '期 ' + esc(it.title);
+        return it.current
+          ? '<div class="sh-series-current">' + text + '（本期）</div>'
+          : '<div><a href="/d/' + it.id + '-' + esc(it.slug || '') + '">' + text + '</a></div>';
+      }).join('') + '</div>';
+      var byId = {};
+      s.siblings.forEach(function (it) { byId[it.id] = it; });
+      html += '<div class="sh-series-nav">';
+      if (s.prev_id && byId[s.prev_id]) {
+        html += '<a href="/d/' + s.prev_id + '-' + esc(byId[s.prev_id].slug || '') + '">← 上一期</a>';
+      }
+      if (s.next_id && byId[s.next_id]) {
+        html += '<a href="/d/' + s.next_id + '-' + esc(byId[s.next_id].slug || '') + '">下一期 →</a>';
+      }
+      html += '</div>';
+    }
+    if (data.can_mark) {
+      html += '<div class="sh-form-row">'
+        + '<label class="sh-note">连载名 <input class="sh-input" id="sh-series-name" maxlength="60" size="16" '
+        + 'placeholder="如 我家装修记" value="' + esc(s.name || '') + '"></label>'
+        + '<label class="sh-note">期数 <input class="sh-input" id="sh-series-episode" type="number" min="1" max="9999" size="4" value="'
+        + esc(s.episode || '') + '"></label>'
+        + '<button type="button" class="sh-btn" id="sh-series-save">保存连载</button>'
+        + (s.name ? '<button type="button" class="sh-btn" id="sh-series-clear">取消连载</button>' : '')
+        + '</div>';
+    }
+    return html + '</div>';
+  }
+
   function render() {
     var id = discussionId();
-    if (!id || !data || data.discussion_id !== id || data.enabled === false || !data.is_secondhand) {
+    if (!id || !data || data.discussion_id !== id || data.enabled === false || !data.board) {
       removeCard();
       return;
     }
     var host = anchor();
     if (!host) return;
 
-    var html = '<div class="sh-card"><div class="sh-head">';
-    if (data.sold) {
-      html += '<span class="sh-badge sh-badge-sold">已售</span>';
-      if (data.sold_at) html += '<span class="sh-note">' + esc(data.sold_at) + ' 标记已售</span>';
-    } else {
-      html += '<span class="sh-badge">在售</span>';
-    }
-    html += '<span class="sh-spacer"></span>';
-    if (data.can_mark) {
-      html += '<button type="button" class="sh-btn" id="sh-toggle">'
-        + (data.sold ? '改回在售' : '标记已售') + '</button>';
-    }
-    html += '</div></div>';
+    var html = data.board === 'secondhand' ? secondhandCardHtml()
+      : data.board === 'lost' ? lostCardHtml()
+      : seriesCardHtml();
+    if (!html) { removeCard(); return; }
 
     var root = document.getElementById('sh-root');
     if (!root) {
@@ -162,11 +261,34 @@
 
   function bindCard(id) {
     var btn = document.getElementById('sh-toggle');
-    if (!btn) return;
-    btn.addEventListener('click', function () {
+    if (btn) btn.addEventListener('click', function () {
       var toSold = !data.sold;
-      if (!window.confirm(toSold ? '把这个帖子标记为已售？' : '把这个帖子改回在售？')) return;
+      if (!window.confirm(toSold ? '把这个帖子标记为已售？' : '把这个帖子改回出售？')) return;
       api('POST', '/api/hooey/secondhand/' + id + '/toggle', { sold: toSold })
+        .then(function (d) { data = d; render(); })
+        .catch(function (e) { window.alert(e.message); });
+    });
+    document.querySelectorAll('#sh-root .sh-mark').forEach(function (b) {
+      b.addEventListener('click', function () {
+        api('POST', '/api/hooey/secondhand/' + id + '/mark', { kind: b.dataset.kind })
+          .then(function (d) { data = d; render(); })
+          .catch(function (e) { window.alert(e.message); });
+      });
+    });
+    var save = document.getElementById('sh-series-save');
+    if (save) save.addEventListener('click', function () {
+      var name = document.getElementById('sh-series-name').value.trim();
+      var episode = parseInt(document.getElementById('sh-series-episode').value, 10);
+      if (!name) { window.alert('请填写连载名。'); return; }
+      if (!episode || episode < 1 || episode > 9999) { window.alert('期数不正确（1 到 9999）。'); return; }
+      api('POST', '/api/hooey/secondhand/' + id + '/series', { name: name, episode: episode })
+        .then(function (d) { data = d; render(); })
+        .catch(function (e) { window.alert(e.message); });
+    });
+    var clear = document.getElementById('sh-series-clear');
+    if (clear) clear.addEventListener('click', function () {
+      if (!window.confirm('取消这个帖子的连载标记？')) return;
+      api('POST', '/api/hooey/secondhand/' + id + '/series', { name: '', episode: null })
         .then(function (d) { data = d; render(); })
         .catch(function (e) { window.alert(e.message); });
     });
@@ -194,13 +316,14 @@
 
   function applyFilterVisibility() {
     var filter = activeFilter();
-    if (!filter || !onTagPage()) return;
+    if (!filter || !boardPage()) return;
     var visible = 0;
     var decorated = 0;
     document.querySelectorAll('.DiscussionListItem[data-id]').forEach(function (el) {
       if (!el.dataset.shStatus) return;
       decorated++;
-      var match = el.dataset.shStatus === filter;
+      var match = el.dataset.shStatus === filter
+        || (filter === 'onsale' && (el.dataset.shStatus === 'sell' || el.dataset.shStatus === 'want'));
       el.style.display = match ? '' : 'none';
       if (match) visible++;
     });
@@ -233,15 +356,13 @@
       items.forEach(function (el) {
         el.dataset.shDone = '1';
         var info = map[el.dataset.id];
-        el.dataset.shStatus = info ? (info.sold ? 'sold' : 'onsale') : 'none';
-        if (!info) return;
+        el.dataset.shStatus = info ? (info.status || (info.sold ? 'sold' : 'sell')) : 'none';
+        if (!info || !info.label) return;
+        if (info.status === 'sell' && d.show_onsale_badge === false) return;
         var title = el.querySelector('.DiscussionListItem-title');
         if (!title || title.querySelector('.sh-list-badge')) return;
-        if (info.sold) {
-          title.insertAdjacentHTML('beforeend', '<span class="sh-list-badge sh-list-badge-sold">已售</span>');
-        } else if (d.show_onsale_badge !== false) {
-          title.insertAdjacentHTML('beforeend', '<span class="sh-list-badge">在售</span>');
-        }
+        title.insertAdjacentHTML('beforeend', '<span class="sh-list-badge sh-list-badge-'
+          + esc(info.status) + '">' + esc(info.label) + '</span>');
       });
     }).catch(function () {
       items.forEach(function (el) { el.dataset.shDone = '1'; el.dataset.shStatus = 'none'; });
@@ -251,10 +372,11 @@
     });
   }
 
-  // ---- filter bar on the secondhand tag page ----
+  // ---- filter bar on the secondhand / lost-and-found tag pages ----
   function filterBar() {
     var existing = document.getElementById('sh-filter-bar');
-    if (!onTagPage() || !config.show_filter_bar) {
+    var board = boardPage();
+    if (!board || !config.show_filter_bar) {
       if (existing) existing.remove();
       return;
     }
@@ -269,12 +391,19 @@
       return window.location.pathname + (qs ? '?' + qs : '');
     }
     function count(n) { return typeof n === 'number' ? '（' + n + '）' : ''; }
-    var html = '<a href="' + esc(href(null)) + '"' + (!filter ? ' class="sh-active"' : '') + '>全部'
-      + count(config.total_count) + '</a>'
-      + '<a href="' + esc(href('onsale')) + '"' + (filter === 'onsale' ? ' class="sh-active"' : '') + '>在售'
-      + count(config.onsale_count) + '</a>'
-      + '<a href="' + esc(href('sold')) + '"' + (filter === 'sold' ? ' class="sh-active"' : '') + '>已售'
-      + count(config.sold_count) + '</a>';
+    function tab(value, label, n) {
+      return '<a href="' + esc(href(value)) + '"' + (filter === value ? ' class="sh-active"' : '') + '>'
+        + label + count(n) + '</a>';
+    }
+    var html = board === 'lost'
+      ? tab(null, '全部', config.lost_total_count)
+        + tab('lost', '失物', config.lost_count)
+        + tab('found', '招领', config.found_count)
+        + tab('claimed', '已认领', config.claimed_count)
+      : tab(null, '全部', config.total_count)
+        + tab('sell', '出售', config.sell_count)
+        + tab('want', '求购', config.want_count)
+        + tab('sold', '已售', config.sold_count);
     if (!existing) {
       existing = document.createElement('div');
       existing.id = 'sh-filter-bar';
