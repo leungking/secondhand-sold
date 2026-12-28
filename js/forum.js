@@ -249,7 +249,12 @@
       root = document.createElement('div');
       root.id = 'sh-root';
       host.parentNode.insertBefore(root, host);
-    } else if (root.nextSibling !== host && host.parentNode) {
+    } else if (host.parentNode && (root.parentNode !== host.parentNode
+        || (root.compareDocumentPosition(host) & Node.DOCUMENT_POSITION_PRECEDING))) {
+      // Only move when not already before host. Several plugin cards
+      // share this anchor; each insisting on being immediately before
+      // it makes them re-insert each other via MutationObserver in a
+      // tight loop that freezes the page.
       host.parentNode.insertBefore(root, host);
     }
     if (root.dataset.html !== html) {
@@ -409,7 +414,8 @@
       existing.id = 'sh-filter-bar';
       existing.className = 'sh-filter-bar';
       list.parentNode.insertBefore(existing, list);
-    } else if (existing.nextSibling !== list && list.parentNode) {
+    } else if (list.parentNode && (existing.parentNode !== list.parentNode
+        || (existing.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_PRECEDING))) {
       list.parentNode.insertBefore(existing, list);
     }
     if (existing.dataset.html !== html) {
