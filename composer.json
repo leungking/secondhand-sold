@@ -4,7 +4,7 @@
       "Hooey\\SecondhandSold\\": "src/"
     }
   },
-  "description": "Discussion marks and series: secondhand sell/want/sold badges and filter, lost-and-found marks (lost/found/claimed) in the property-service tag, and renovation series name/episode with an in-discussion directory and prev/next links in the scenery tag. Authors and admins mark their own discussions.",
+  "description": "Secondhand discussion marks: sell/want/sold badges and filter in the secondhand tag. Authors and admins mark their own discussions.",
   "extra": {
     "flarum-extension": {
       "icon": {
@@ -12,7 +12,7 @@
         "color": "#ffffff",
         "name": "fas fa-tag"
       },
-      "title": "lk 帖子标记与连载"
+      "title": "lk 二手标记"
     }
   },
   "license": "MIT",
@@ -23,5 +23,5 @@
     "php": "^8.3"
   },
   "type": "flarum-extension",
-  "version": "1.1.2"
+  "version": "1.1.3"
 }

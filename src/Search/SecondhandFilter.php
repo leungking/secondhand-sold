@@ -10,21 +10,19 @@ use Illuminate\Database\Capsule\Manager as DB;
 /**
  * Discussion search filter: filter[secondhand]=<value>.
  *
- * Secondhand tag values: sell （出售， not sold, not want), want
- * （求购， not sold, marked want), sold （已售）, onsale (legacy:
- * sell + want). Lost-and-found tag values: lost （失物）, found
- * （招领）, claimed （已认领）. The list is narrowed to the matching
+ * Values on the secondhand tag: sell （出售， not sold, not want),
+ * want （求购， not sold, marked want), sold （已售）, onsale
+ * (legacy: sell + want). The list is narrowed to the secondhand
  * tag, so a stray value on another board shows that board's
  * matching discussions only. Sticky discussions are left out when
  * exclude_sticky is on, matching the badges and counts. Unknown
- * values, a disabled extension/board leave the list untouched.
+ * values and a disabled extension leave the list untouched.
  *
  * @implements FilterInterface<\Flarum\Search\Database\DatabaseSearchState>
  */
 class SecondhandFilter implements FilterInterface
 {
-    private const SECONDHAND_VALUES = ['sell', 'want', 'sold', 'onsale'];
-    private const LOST_VALUES = ['lost', 'found', 'claimed'];
+    private const VALUES = ['sell', 'want', 'sold', 'onsale'];
 
     public function __construct(private SettingsRepositoryInterface $settings)
     {
@@ -47,25 +45,15 @@ class SecondhandFilter implements FilterInterface
                 'want' => 'sell',
                 default => $value,
             };
-            if (in_array($value, self::LOST_VALUES, true)) {
-                return;
-            }
         }
-        $isSecondhand = in_array($value, self::SECONDHAND_VALUES, true);
-        $isLost = in_array($value, self::LOST_VALUES, true);
-        if (! $isSecondhand && ! $isLost) {
+        if (! in_array($value, self::VALUES, true)) {
             return;
         }
         if ($this->setting('enabled', '1') === '0') {
             return;
         }
-        if ($isLost && $this->setting('lost_enabled', '1') === '0') {
-            return;
-        }
 
-        $slug = $isLost
-            ? $this->slug('lost_tag_slug', 'property-service')
-            : $this->slug('tag_slug', 'secondhand');
+        $slug = $this->slug('tag_slug', 'secondhand');
 
         $query = $state->getQuery();
         $query->whereIn('discussions.id', function ($sub) use ($slug) {
@@ -83,10 +71,8 @@ class SecondhandFilter implements FilterInterface
         $soldIds = function ($sub) {
             $sub->select('discussion_id')->from('hooey_secondhand_sold');
         };
-        $kindIds = function ($kind) {
-            return function ($sub) use ($kind) {
-                $sub->select('discussion_id')->from('hooey_discussion_marks')->where('kind', $kind);
-            };
+        $wantIds = function ($sub) {
+            $sub->select('discussion_id')->from('hooey_discussion_marks')->where('kind', 'want');
         };
 
         switch ($value) {
@@ -98,14 +84,11 @@ class SecondhandFilter implements FilterInterface
                 break;
             case 'want':
                 $query->whereNotIn('discussions.id', $soldIds)
-                    ->whereIn('discussions.id', $kindIds('want'));
+                    ->whereIn('discussions.id', $wantIds);
                 break;
             case 'sell':
                 $query->whereNotIn('discussions.id', $soldIds)
-                    ->whereNotIn('discussions.id', $kindIds('want'));
-                break;
-            default: // lost / found / claimed
-                $query->whereIn('discussions.id', $kindIds($value));
+                    ->whereNotIn('discussions.id', $wantIds);
                 break;
         }
     }
